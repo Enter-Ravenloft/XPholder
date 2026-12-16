@@ -33,20 +33,19 @@
 %>
 
 <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-  <div class="flex flex-wrap items-center gap-4 mb-4">
-    <h1 class="text-2xl font-bold">PCs</h1>
-    <form method="get" action="/pcs" class="flex-1 max-w-lg" id="pc-search-form">
-      <% if (filters.tier) { %><input type="hidden" name="tier" value="<%= filters.tier %>"><% } %>
-      <% if (filters.minLevel) { %><input type="hidden" name="min_level" value="<%= filters.minLevel %>"><% } %>
-      <% if (filters.maxLevel) { %><input type="hidden" name="max_level" value="<%= filters.maxLevel %>"><% } %>
-      <% if (filters.status !== 'all') { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
-      <% if (filters.sort !== 'days') { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
-      <% if (filters.dir) { %><input type="hidden" name="dir" value="<%= filters.dir %>"><% } %>
-      <input type="text" name="q" id="pc-search-input" value="<%= filters.q %>" placeholder="Filter by PC or player name"
-        class="w-full bg-gray-800 border border-gray-700 rounded px-4 py-2 text-gray-100 focus:outline-none focus:border-indigo-500"
-        autocomplete="off" />
-    </form>
-  </div>
+  <h1 class="text-2xl font-bold mb-4">PCs</h1>
+
+  <form method="get" action="/pcs" class="mb-6" id="pc-search-form">
+    <% if (filters.tier) { %><input type="hidden" name="tier" value="<%= filters.tier %>"><% } %>
+    <% if (filters.minLevel) { %><input type="hidden" name="min_level" value="<%= filters.minLevel %>"><% } %>
+    <% if (filters.maxLevel) { %><input type="hidden" name="max_level" value="<%= filters.maxLevel %>"><% } %>
+    <% if (filters.status !== 'all') { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
+    <% if (filters.sort !== 'days') { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
+    <% if (filters.dir) { %><input type="hidden" name="dir" value="<%= filters.dir %>"><% } %>
+    <input type="text" name="q" id="pc-search-input" value="<%= filters.q %>" placeholder="Filter by PC or player name"
+      class="w-full max-w-lg bg-gray-800 border border-gray-700 rounded px-4 py-2 text-gray-100 focus:outline-none focus:border-indigo-500"
+      autocomplete="off" />
+  </form>
 
   <div id="pc-body">
   <div class="flex flex-wrap items-center justify-between mb-4 gap-4">
