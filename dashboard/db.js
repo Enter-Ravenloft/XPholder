@@ -283,6 +283,28 @@ function bucketCharactersByLevel(charsWithXp, brackets, thresholds, keyField = "
   return byBracket;
 }
 
+// Level brackets from character_tiers if configured, otherwise derived from
+// the tiers used in events (e.g. "3-4", "5-7").
+async function loadBrackets(schema) {
+  const tiersRes = await pool.query(
+    `SELECT minimum_level, maximum_level FROM ${schema}.character_tiers ORDER BY minimum_level;`
+  );
+  if (tiersRes.rows.length > 0) {
+    return tiersRes.rows.map((t) => ({
+      label: `${t.minimum_level}-${t.maximum_level}`,
+      min: t.minimum_level,
+      max: t.maximum_level,
+    }));
+  }
+  const eventTiersRes = await pool.query(
+    `SELECT DISTINCT tier FROM ${schema}.events WHERE tier ~ '^\\d+-\\d+$' ORDER BY tier;`
+  );
+  return eventTiersRes.rows.map((r) => {
+    const [min, max] = r.tier.split("-").map(Number);
+    return { label: r.tier, min, max };
+  }).sort((a, b) => a.min - b.min);
+}
+
 async function getActivePcStats(guildId) {
   validateGuildId(guildId);
   const schema = `guild${guildId}`;
@@ -299,27 +321,7 @@ async function getActivePcStats(guildId) {
     : `SELECT character_id, xp FROM ${schema}.characters;`;
   const charsRes = await pool.query(charsQuery);
 
-  // Load brackets from character_tiers if configured, otherwise derive from event tiers
-  const tiersRes = await pool.query(
-    `SELECT minimum_level, maximum_level FROM ${schema}.character_tiers ORDER BY minimum_level;`
-  );
-  let brackets;
-  if (tiersRes.rows.length > 0) {
-    brackets = tiersRes.rows.map((t) => ({
-      label: `${t.minimum_level}-${t.maximum_level}`,
-      min: t.minimum_level,
-      max: t.maximum_level,
-    }));
-  } else {
-    // Derive from tiers used in events (e.g. "3-4", "5-7")
-    const eventTiersRes = await pool.query(
-      `SELECT DISTINCT tier FROM ${schema}.events WHERE tier ~ '^\\d+-\\d+$' ORDER BY tier;`
-    );
-    brackets = eventTiersRes.rows.map((r) => {
-      const [min, max] = r.tier.split("-").map(Number);
-      return { label: r.tier, min, max };
-    }).sort((a, b) => a.min - b.min);
-  }
+  const brackets = await loadBrackets(schema);
 
   const charsByBracket = bucketCharactersByLevel(charsRes.rows, brackets, thresholds);
 
@@ -750,4 +752,125 @@ async function getPlayerHistoryByName(guildId, playerId) {
   return byName;
 }
 
-module.exports = { pool, getRegisteredGuilds, getGuildConfig, getEventStats, getEvents, getEvent, getDroppedParticipants, hasEventsTable, getActivePcStats, getDmStats, hasPlayersTable, getPlayerStats, loadLevelThresholds, levelFromXp, bucketCharactersByLevel, searchPlayersAndCharacters, getPlayerDetail, getPlayerHistoryByName };
+// XP still needed to reach the next level, or null at max level / end of table.
+function xpToNextLevel(xp, level, thresholds) {
+  if (level >= 20 || level >= thresholds.length) return null;
+  return Math.max(0, thresholds[level] - xp);
+}
+
+function bracketForLevel(level, brackets) {
+  const b = brackets.find((br) => level >= br.min && level <= br.max);
+  return b ? b.label : null;
+}
+
+// Rank for "days since last event" sorting: never-played PCs wait longest,
+// PCs currently in an event wait least.
+function waitRank(pc) {
+  if (pc.event_id != null) return -1;
+  if (pc.days_since_last == null) return Infinity;
+  return pc.days_since_last;
+}
+
+const PC_SORTS = {
+  days: (pc) => waitRank(pc),
+  level: (pc) => pc.xp,
+  name: (pc) => (pc.name || "").toLowerCase(),
+  player: (pc) => (pc.player_name || "").toLowerCase(),
+};
+
+// Pure filter + sort for the /pcs page. Options come straight from the query
+// string; unknown values fall back to defaults.
+function filterAndSortPcs(pcs, { tier, minLevel, maxLevel, status, sort, dir } = {}) {
+  const sortKey = PC_SORTS[sort] ? sort : "days";
+  const defaultDir = sortKey === "days" ? "desc" : "asc";
+  const direction = dir === "asc" || dir === "desc" ? dir : defaultDir;
+  const min = Number.isInteger(minLevel) ? minLevel : null;
+  const max = Number.isInteger(maxLevel) ? maxLevel : null;
+
+  const filtered = pcs.filter((pc) => {
+    if (tier && pc.tier !== tier) return false;
+    if (min != null && pc.level < min) return false;
+    if (max != null && pc.level > max) return false;
+    if (status === "available" && pc.event_id != null) return false;
+    if (status === "in_event" && pc.event_id == null) return false;
+    return true;
+  });
+
+  const keyFn = PC_SORTS[sortKey];
+  const sign = direction === "asc" ? 1 : -1;
+  return filtered.sort((a, b) => {
+    const ka = keyFn(a);
+    const kb = keyFn(b);
+    if (ka < kb) return -sign;
+    if (ka > kb) return sign;
+    return (a.name || "").localeCompare(b.name || "");
+  });
+}
+
+// Every PC owned by a current, active (not 90+ days inactive) player, with
+// level, tier, current event, and days since their last completed event.
+async function getPcRoster(guildId) {
+  validateGuildId(guildId);
+  const schema = `guild${guildId}`;
+
+  const [thresholds, brackets] = await Promise.all([
+    loadLevelThresholds(schema),
+    loadBrackets(schema),
+  ]);
+
+  // Current event: dropped participations don't count (death does, matching
+  // the home page). Rules allow only one; if not, take the most recent join.
+  // Last event: matched on player_id + join-time character_name, like the
+  // player page, so a reused character slot doesn't inherit old history.
+  const res = await pool.query(
+    `SELECT
+      c.character_id,
+      c.name,
+      c.xp,
+      c.player_id,
+      p.display_name,
+      p.username,
+      ae.event_id,
+      ae.event_name,
+      last.last_date,
+      CURRENT_DATE - last.last_date AS days_since_last
+    FROM ${schema}.characters c
+    JOIN ${schema}.players p ON p.player_id = c.player_id
+    LEFT JOIN LATERAL (
+      SELECT e.event_id, e.name AS event_name
+      FROM ${schema}.event_participants ep
+      JOIN ${schema}.events e ON ep.event_id = e.event_id
+      WHERE ep.character_id = c.character_id
+        AND e.status = 'active'
+        AND (ep.removal_reason IS NULL OR ep.removal_reason = 'death')
+      ORDER BY ep.joined_at DESC
+      LIMIT 1
+    ) ae ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT MAX(COALESCE(e.end_date, e.start_date)) AS last_date
+      FROM ${schema}.event_participants ep
+      JOIN ${schema}.events e ON ep.event_id = e.event_id
+      WHERE ep.player_id = c.player_id
+        AND ep.character_name = c.name
+        AND e.status = 'completed'
+        AND (ep.removal_reason IS NULL OR ep.removal_reason = 'death')
+    ) last ON TRUE
+    WHERE p.is_member = TRUE AND p.inactive_days IS NULL;`
+  );
+
+  const pcs = res.rows.map((row) => {
+    const level = levelFromXp(row.xp, thresholds);
+    return {
+      ...row,
+      player_name: playerName(row.display_name, row.username),
+      level,
+      tier: bracketForLevel(level, brackets),
+      xp_to_next: xpToNextLevel(row.xp, level, thresholds),
+      days_since_last: row.days_since_last == null ? null : Number(row.days_since_last),
+    };
+  });
+
+  return { pcs, brackets };
+}
+
+module.exports = { pool, getRegisteredGuilds, getGuildConfig, getEventStats, getEvents, getEvent, getDroppedParticipants, hasEventsTable, getActivePcStats, getDmStats, hasPlayersTable, getPlayerStats, loadLevelThresholds, levelFromXp, bucketCharactersByLevel, searchPlayersAndCharacters, getPlayerDetail, getPlayerHistoryByName, getPcRoster, filterAndSortPcs, xpToNextLevel, bracketForLevel };

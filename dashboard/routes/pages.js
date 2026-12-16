@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const { requireAuth, requireLogin } = require("../middleware/auth");
-const { getRegisteredGuilds, getGuildConfig, getEventStats, getEvents, getEvent, getDroppedParticipants, hasEventsTable, getActivePcStats, getDmStats, hasPlayersTable, getPlayerStats, searchPlayersAndCharacters, getPlayerDetail, getPlayerHistoryByName } = require("../db");
+const { getRegisteredGuilds, getGuildConfig, getEventStats, getEvents, getEvent, getDroppedParticipants, hasEventsTable, getActivePcStats, getDmStats, hasPlayersTable, getPlayerStats, searchPlayersAndCharacters, getPlayerDetail, getPlayerHistoryByName, getPcRoster, filterAndSortPcs } = require("../db");
 const { playerName } = require("../../xpholder/utils/playerName");
 
 router.get("/", requireAuth, async (req, res) => {
@@ -163,6 +163,36 @@ router.get("/players", requireAuth, async (req, res) => {
   } catch (error) {
     console.error("Players page error:", error);
     res.render("error", { message: "Failed to load players." });
+  }
+});
+
+router.get("/pcs", requireAuth, async (req, res) => {
+  try {
+    const hasPlayers = await hasPlayersTable(req.session.guildId);
+    if (!hasPlayers) {
+      return res.render("no-events", { message: "Player tracking not enabled. Run /apply_registration_update in Discord." });
+    }
+
+    const parseLevel = (v) => {
+      const n = parseInt(v, 10);
+      return n >= 1 && n <= 20 ? n : null;
+    };
+    const filters = {
+      tier: req.query.tier || null,
+      minLevel: parseLevel(req.query.min_level),
+      maxLevel: parseLevel(req.query.max_level),
+      status: ["available", "in_event"].includes(req.query.status) ? req.query.status : "all",
+      sort: ["days", "level", "name", "player"].includes(req.query.sort) ? req.query.sort : "days",
+      dir: ["asc", "desc"].includes(req.query.dir) ? req.query.dir : null,
+    };
+
+    const { pcs, brackets } = await getPcRoster(req.session.guildId);
+    const rows = filterAndSortPcs(pcs, filters);
+
+    res.render("pcs", { rows, totalCount: pcs.length, brackets, filters });
+  } catch (error) {
+    console.error("PC roster error:", error);
+    res.render("error", { message: "Failed to load PCs." });
   }
 });
 

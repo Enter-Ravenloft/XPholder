@@ -109,3 +109,78 @@ describe("bucketCharactersByLevel", () => {
     expect(Object.keys(result)).toEqual(["3-4"]);
   });
 });
+
+import { xpToNextLevel, bracketForLevel, filterAndSortPcs } from "./db.js";
+
+describe("xpToNextLevel", () => {
+  it("returns remaining xp to the next threshold", () => {
+    expect(xpToNextLevel(150, 2, FIXTURE_THRESHOLDS)).toBe(150);
+  });
+
+  it("returns the full step at the floor of a level", () => {
+    expect(xpToNextLevel(0, 1, FIXTURE_THRESHOLDS)).toBe(100);
+  });
+
+  it("returns null past the end of the levels table", () => {
+    expect(xpToNextLevel(2000, 5, FIXTURE_THRESHOLDS)).toBeNull();
+  });
+
+  it("returns null at level 20", () => {
+    const longThresholds = Array.from({ length: 25 }, (_, i) => i * 100);
+    expect(xpToNextLevel(1950, 20, longThresholds)).toBeNull();
+  });
+});
+
+describe("bracketForLevel", () => {
+  const brackets = [
+    { label: "1-2", min: 1, max: 2 },
+    { label: "3-4", min: 3, max: 4 },
+  ];
+
+  it("finds the bracket containing the level", () => {
+    expect(bracketForLevel(4, brackets)).toBe("3-4");
+  });
+
+  it("returns null when no bracket matches", () => {
+    expect(bracketForLevel(9, brackets)).toBeNull();
+  });
+});
+
+describe("filterAndSortPcs", () => {
+  const pcs = [
+    { name: "Ash", player_name: "zed", level: 3, xp: 300, tier: "3-4", event_id: null, days_since_last: 10 },
+    { name: "Bram", player_name: "amy", level: 5, xp: 1000, tier: "5-7", event_id: 7, days_since_last: 2 },
+    { name: "Cyd", player_name: "bo", level: 4, xp: 700, tier: "3-4", event_id: null, days_since_last: null },
+    { name: "Dov", player_name: "cal", level: 1, xp: 0, tier: "1-2", event_id: null, days_since_last: 40 },
+  ];
+  const names = (rows) => rows.map((r) => r.name);
+
+  it("defaults to longest wait first: never, then most days, in-event last", () => {
+    expect(names(filterAndSortPcs([...pcs]))).toEqual(["Cyd", "Dov", "Ash", "Bram"]);
+  });
+
+  it("filters by tier", () => {
+    expect(names(filterAndSortPcs([...pcs], { tier: "3-4" }))).toEqual(["Cyd", "Ash"]);
+  });
+
+  it("filters by level range", () => {
+    expect(names(filterAndSortPcs([...pcs], { minLevel: 3, maxLevel: 4, sort: "level" }))).toEqual(["Ash", "Cyd"]);
+  });
+
+  it("filters available and in-event", () => {
+    expect(names(filterAndSortPcs([...pcs], { status: "available" }))).toEqual(["Cyd", "Dov", "Ash"]);
+    expect(names(filterAndSortPcs([...pcs], { status: "in_event" }))).toEqual(["Bram"]);
+  });
+
+  it("sorts by level descending", () => {
+    expect(names(filterAndSortPcs([...pcs], { sort: "level", dir: "desc" }))).toEqual(["Bram", "Cyd", "Ash", "Dov"]);
+  });
+
+  it("sorts by player name", () => {
+    expect(names(filterAndSortPcs([...pcs], { sort: "player" }))).toEqual(["Bram", "Cyd", "Dov", "Ash"]);
+  });
+
+  it("falls back to defaults for unknown sort/dir", () => {
+    expect(names(filterAndSortPcs([...pcs], { sort: "bogus", dir: "sideways" }))).toEqual(["Cyd", "Dov", "Ash", "Bram"]);
+  });
+});

@@ -1,0 +1,122 @@
+<%- include('partials/head', { title: 'PCs' }) %>
+<%- include('partials/nav') %>
+
+<%
+  function buildUrl(overrides) {
+    const p = {
+      tier: filters.tier || undefined,
+      min_level: filters.minLevel || undefined,
+      max_level: filters.maxLevel || undefined,
+      status: filters.status !== 'all' ? filters.status : undefined,
+      sort: filters.sort !== 'days' ? filters.sort : undefined,
+      dir: filters.dir || undefined,
+      ...overrides,
+    };
+    const qs = Object.entries(p)
+      .filter(([k, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+    return '/pcs' + (qs ? '?' + qs : '');
+  }
+
+  // Effective direction for the active sort (days defaults to longest wait first).
+  const activeDir = filters.dir || (filters.sort === 'days' ? 'desc' : 'asc');
+
+  function sortLink(key, label) {
+    const isActive = filters.sort === key;
+    const nextDir = isActive ? (activeDir === 'asc' ? 'desc' : 'asc') : undefined;
+    const arrow = isActive ? (activeDir === 'asc' ? ' &#9650;' : ' &#9660;') : '';
+    return '<a href="' + buildUrl({ sort: key === 'days' ? undefined : key, dir: nextDir }) + '" class="hover:text-white">' + label + arrow + '</a>';
+  }
+
+  const pill = (active) => active ? 'bg-indigo-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600';
+%>
+
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div class="flex flex-wrap items-center justify-between mb-4 gap-4">
+    <h1 class="text-2xl font-bold">PCs <span class="text-lg text-gray-400 font-normal">(<%= rows.length %><%= rows.length !== totalCount ? ' of ' + totalCount : '' %>)</span></h1>
+    <div class="flex space-x-2">
+      <a href="<%= buildUrl({ status: undefined }) %>" class="px-3 py-1 rounded text-sm <%= pill(filters.status === 'all') %>">All</a>
+      <a href="<%= buildUrl({ status: 'available' }) %>" class="px-3 py-1 rounded text-sm <%= pill(filters.status === 'available') %>">Available</a>
+      <a href="<%= buildUrl({ status: 'in_event' }) %>" class="px-3 py-1 rounded text-sm <%= pill(filters.status === 'in_event') %>">In event</a>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-4 mb-6">
+    <div class="flex flex-wrap items-center gap-2 text-sm text-gray-400">
+      <span>Tier:</span>
+      <a href="<%= buildUrl({ tier: undefined }) %>" class="px-2 py-1 rounded <%= pill(!filters.tier) %>">Any</a>
+      <% brackets.forEach(b => { %>
+        <a href="<%= buildUrl({ tier: b.label }) %>" class="px-2 py-1 rounded <%= pill(filters.tier === b.label) %>"><%= b.label %></a>
+      <% }) %>
+    </div>
+    <form method="get" action="/pcs" class="flex items-center gap-2 text-sm text-gray-400">
+      <% if (filters.tier) { %><input type="hidden" name="tier" value="<%= filters.tier %>"><% } %>
+      <% if (filters.status !== 'all') { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
+      <% if (filters.sort !== 'days') { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
+      <% if (filters.dir) { %><input type="hidden" name="dir" value="<%= filters.dir %>"><% } %>
+      <span>Level:</span>
+      <input type="number" name="min_level" min="1" max="20" value="<%= filters.minLevel || '' %>" placeholder="min"
+        class="w-20 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-gray-100">
+      <span>–</span>
+      <input type="number" name="max_level" min="1" max="20" value="<%= filters.maxLevel || '' %>" placeholder="max"
+        class="w-20 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-gray-100">
+      <button type="submit" class="px-3 py-1 rounded bg-gray-700 text-gray-300 hover:bg-gray-600">Apply</button>
+      <% if (filters.minLevel || filters.maxLevel) { %>
+        <a href="<%= buildUrl({ min_level: undefined, max_level: undefined }) %>" class="text-gray-500 hover:text-gray-300">clear</a>
+      <% } %>
+    </form>
+  </div>
+
+  <% if (rows.length === 0) { %>
+    <p class="text-gray-400">No PCs match these filters.</p>
+  <% } else { %>
+  <div class="bg-gray-800 rounded-lg border border-gray-700 overflow-x-auto">
+    <table class="w-full text-left">
+      <thead>
+        <tr class="text-gray-400 text-sm border-b border-gray-700 bg-gray-800/50">
+          <th class="px-4 py-3"><%- sortLink('name', 'PC') %></th>
+          <th class="px-4 py-3"><%- sortLink('player', 'Player') %></th>
+          <th class="px-4 py-3 text-right"><%- sortLink('level', 'Level') %></th>
+          <th class="px-4 py-3">Tier</th>
+          <th class="px-4 py-3">Current Event</th>
+          <th class="px-4 py-3 text-right"><%- sortLink('days', 'Days Since Last Event') %></th>
+          <th class="px-4 py-3 text-right">XP</th>
+          <th class="px-4 py-3 text-right">XP to Next</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% rows.forEach(pc => { %>
+        <tr class="border-b border-gray-700/50 hover:bg-gray-700/30">
+          <td class="px-4 py-3 whitespace-nowrap"><%= pc.name %></td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <a href="/player/<%= pc.player_id %>" class="text-indigo-400 hover:text-indigo-300"><%= pc.player_name || pc.player_id %></a>
+          </td>
+          <td class="px-4 py-3 text-right text-sm"><%= pc.level %></td>
+          <td class="px-4 py-3 text-sm text-gray-400 whitespace-nowrap"><%= pc.tier || '—' %></td>
+          <td class="px-4 py-3 text-sm whitespace-nowrap">
+            <% if (pc.event_id != null) { %>
+              <a href="/event/<%= pc.event_id %>" class="text-green-400 hover:text-green-300"><%= pc.event_name %></a>
+            <% } else { %>
+              <span class="text-gray-500">—</span>
+            <% } %>
+          </td>
+          <td class="px-4 py-3 text-right text-sm whitespace-nowrap">
+            <% if (pc.event_id != null) { %>
+              <span class="text-green-400">In event</span>
+            <% } else if (pc.days_since_last == null) { %>
+              <span class="text-yellow-500">Never</span>
+            <% } else { %>
+              <%= pc.days_since_last %>
+            <% } %>
+          </td>
+          <td class="px-4 py-3 text-right text-sm text-gray-400"><%= Math.floor(pc.xp).toLocaleString() %></td>
+          <td class="px-4 py-3 text-right text-sm text-gray-400"><%= pc.xp_to_next != null ? Math.ceil(pc.xp_to_next).toLocaleString() : '—' %></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% } %>
+</main>
+
+<%- include('partials/foot') %>
