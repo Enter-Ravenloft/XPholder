@@ -4,6 +4,7 @@
 <%
   function buildUrl(overrides) {
     const p = {
+      q: filters.q || undefined,
       tier: filters.tier || undefined,
       min_level: filters.minLevel || undefined,
       max_level: filters.maxLevel || undefined,
@@ -32,8 +33,24 @@
 %>
 
 <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <div class="flex flex-wrap items-center gap-4 mb-4">
+    <h1 class="text-2xl font-bold">PCs</h1>
+    <form method="get" action="/pcs" class="flex-1 max-w-lg" id="pc-search-form">
+      <% if (filters.tier) { %><input type="hidden" name="tier" value="<%= filters.tier %>"><% } %>
+      <% if (filters.minLevel) { %><input type="hidden" name="min_level" value="<%= filters.minLevel %>"><% } %>
+      <% if (filters.maxLevel) { %><input type="hidden" name="max_level" value="<%= filters.maxLevel %>"><% } %>
+      <% if (filters.status !== 'all') { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
+      <% if (filters.sort !== 'days') { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
+      <% if (filters.dir) { %><input type="hidden" name="dir" value="<%= filters.dir %>"><% } %>
+      <input type="text" name="q" id="pc-search-input" value="<%= filters.q %>" placeholder="Filter by PC or player name"
+        class="w-full bg-gray-800 border border-gray-700 rounded px-4 py-2 text-gray-100 focus:outline-none focus:border-indigo-500"
+        autocomplete="off" />
+    </form>
+  </div>
+
+  <div id="pc-body">
   <div class="flex flex-wrap items-center justify-between mb-4 gap-4">
-    <h1 class="text-2xl font-bold">PCs <span class="text-lg text-gray-400 font-normal">(<%= rows.length %><%= rows.length !== totalCount ? ' of ' + totalCount : '' %>)</span></h1>
+    <p class="text-sm text-gray-400">Showing <%= rows.length %> of <%= totalCount %> PCs</p>
     <div class="flex space-x-2">
       <a href="<%= buildUrl({ status: undefined }) %>" class="px-3 py-1 rounded text-sm <%= pill(filters.status === 'all') %>">All</a>
       <a href="<%= buildUrl({ status: 'available' }) %>" class="px-3 py-1 rounded text-sm <%= pill(filters.status === 'available') %>">Available</a>
@@ -50,6 +67,7 @@
       <% }) %>
     </div>
     <form method="get" action="/pcs" class="flex items-center gap-2 text-sm text-gray-400">
+      <% if (filters.q) { %><input type="hidden" name="q" value="<%= filters.q %>"><% } %>
       <% if (filters.tier) { %><input type="hidden" name="tier" value="<%= filters.tier %>"><% } %>
       <% if (filters.status !== 'all') { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
       <% if (filters.sort !== 'days') { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
@@ -117,6 +135,41 @@
     </table>
   </div>
   <% } %>
+  </div>
 </main>
+
+<script>
+  // Live text filter, like the Players page: debounce, re-fetch this page with
+  // the new q, and swap #pc-body (counts, filter links, table) so every link
+  // keeps the current query. The URL is updated so the view stays shareable.
+  // Without JS, pressing Enter submits the form with the other filters kept.
+  (function () {
+    const input = document.getElementById('pc-search-input');
+    if (!input) return;
+    let timer = null;
+    let inflight = null;
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(async function () {
+        if (inflight) inflight.abort();
+        inflight = new AbortController();
+        const url = new URL(window.location.href);
+        const q = input.value.trim();
+        if (q) url.searchParams.set('q', q); else url.searchParams.delete('q');
+        try {
+          const res = await fetch(url, { signal: inflight.signal, headers: { 'Accept': 'text/html' } });
+          if (!res.ok) return;
+          const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+          const fresh = doc.getElementById('pc-body');
+          const current = document.getElementById('pc-body');
+          if (fresh && current) current.replaceWith(fresh);
+          history.replaceState(null, '', url);
+        } catch (err) {
+          if (err.name !== 'AbortError') console.error(err);
+        }
+      }, 200);
+    });
+  })();
+</script>
 
 <%- include('partials/foot') %>

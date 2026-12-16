@@ -178,6 +178,7 @@ router.get("/pcs", requireAuth, async (req, res) => {
       return n >= 1 && n <= 20 ? n : null;
     };
     const filters = {
+      q: (req.query.q || "").trim(),
       tier: req.query.tier || null,
       minLevel: parseLevel(req.query.min_level),
       maxLevel: parseLevel(req.query.max_level),

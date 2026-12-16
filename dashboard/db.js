@@ -780,14 +780,18 @@ const PC_SORTS = {
 
 // Pure filter + sort for the /pcs page. Options come straight from the query
 // string; unknown values fall back to defaults.
-function filterAndSortPcs(pcs, { tier, minLevel, maxLevel, status, sort, dir } = {}) {
+function filterAndSortPcs(pcs, { q, tier, minLevel, maxLevel, status, sort, dir } = {}) {
   const sortKey = PC_SORTS[sort] ? sort : "days";
   const defaultDir = sortKey === "days" ? "desc" : "asc";
   const direction = dir === "asc" || dir === "desc" ? dir : defaultDir;
   const min = Number.isInteger(minLevel) ? minLevel : null;
   const max = Number.isInteger(maxLevel) ? maxLevel : null;
+  const needle = (q || "").trim().toLowerCase();
 
   const filtered = pcs.filter((pc) => {
+    if (needle
+      && !(pc.name || "").toLowerCase().includes(needle)
+      && !(pc.player_name || "").toLowerCase().includes(needle)) return false;
     if (tier && pc.tier !== tier) return false;
     if (min != null && pc.level < min) return false;
     if (max != null && pc.level > max) return false;

@@ -159,6 +159,16 @@ describe("filterAndSortPcs", () => {
     expect(names(filterAndSortPcs([...pcs]))).toEqual(["Cyd", "Dov", "Ash", "Bram"]);
   });
 
+  it("filters by PC or player name, case-insensitively", () => {
+    expect(names(filterAndSortPcs([...pcs], { q: "AS" }))).toEqual(["Ash"]);
+    expect(names(filterAndSortPcs([...pcs], { q: " ca " }))).toEqual(["Dov"]);
+    expect(names(filterAndSortPcs([...pcs], { q: "" }))).toEqual(["Cyd", "Dov", "Ash", "Bram"]);
+  });
+
+  it("combines the text filter with other filters", () => {
+    expect(names(filterAndSortPcs([...pcs], { q: "y", status: "available" }))).toEqual(["Cyd"]);
+  });
+
   it("filters by tier", () => {
     expect(names(filterAndSortPcs([...pcs], { tier: "3-4" }))).toEqual(["Cyd", "Ash"]);
   });
