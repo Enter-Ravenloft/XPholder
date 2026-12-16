@@ -807,8 +807,9 @@ function filterAndSortPcs(pcs, { tier, minLevel, maxLevel, status, sort, dir } =
   });
 }
 
-// Every PC owned by a current, active (not 90+ days inactive) player, with
-// level, tier, current event, and days since their last completed event.
+// Every PC owned by a current member with no inactivity flag (same scope as
+// the home page), with level, tier, current event, and days since their last
+// completed event.
 async function getPcRoster(guildId) {
   validateGuildId(guildId);
   const schema = `guild${guildId}`;
@@ -820,8 +821,12 @@ async function getPcRoster(guildId) {
 
   // Current event: dropped participations don't count (death does, matching
   // the home page). Rules allow only one; if not, take the most recent join.
+  // The join-time name must match too: retiring a PC leaves its active
+  // participation behind, and a new PC can reuse the character_id slot.
   // Last event: matched on player_id + join-time character_name, like the
   // player page, so a reused character slot doesn't inherit old history.
+  // Legacy rows with no character_name snapshot fall back to character_id,
+  // as guildService does with COALESCE(ep.character_name, c.name).
   const res = await pool.query(
     `SELECT
       c.character_id,
@@ -841,6 +846,7 @@ async function getPcRoster(guildId) {
       FROM ${schema}.event_participants ep
       JOIN ${schema}.events e ON ep.event_id = e.event_id
       WHERE ep.character_id = c.character_id
+        AND (ep.character_name IS NULL OR ep.character_name = c.name)
         AND e.status = 'active'
         AND (ep.removal_reason IS NULL OR ep.removal_reason = 'death')
       ORDER BY ep.joined_at DESC
@@ -850,8 +856,8 @@ async function getPcRoster(guildId) {
       SELECT MAX(COALESCE(e.end_date, e.start_date)) AS last_date
       FROM ${schema}.event_participants ep
       JOIN ${schema}.events e ON ep.event_id = e.event_id
-      WHERE ep.player_id = c.player_id
-        AND ep.character_name = c.name
+      WHERE ((ep.player_id = c.player_id AND ep.character_name = c.name)
+          OR (ep.character_name IS NULL AND ep.character_id = c.character_id))
         AND e.status = 'completed'
         AND (ep.removal_reason IS NULL OR ep.removal_reason = 'death')
     ) last ON TRUE
